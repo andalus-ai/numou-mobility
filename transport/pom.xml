@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>tech.kayys.numou</groupId>
+        <artifactId>numou-framework</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../core/framework/pom.xml</relativePath>
+    </parent>
+    <artifactId>numou-transport</artifactId>
+    <packaging>pom</packaging>
+    <name>Numou Transport Capability</name>
+    <description>Scheduled passenger transport catalog and operations, composed with reusable booking and finance capabilities.</description>
+    <modules>
+        <module>transport-domain</module>
+        <module>transport-spi</module>
+        <module>transport-application</module>
+        <module>transport-runtime-quarkus</module>
+        <module>transport-postgres-adapter</module>
+        <module>transport-payment-adapter</module>
+    </modules>
+</project>
