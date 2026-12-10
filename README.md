@@ -1,2 +1,88 @@
-# numou
-# numou
+# Numou Mobility
+
+Numou Mobility is the transportation and mobility capability suite for the Numou platform. It provides reusable domain capabilities for ride-hailing and adjacent mobility products while keeping deployment and provider integrations replaceable.
+
+> **Repository status:** extracted from the Numou codebase; the repository is being hardened for independent development and release. See [production gaps](docs/GAPS.md) before treating the service as launch-ready.
+
+## Capability scope
+
+- **Rides:** quote acceptance, dispatch offers, pickup verification, trip lifecycle, cancellation, trip evidence, sharing, chat, ratings and safety signals.
+- **Drivers:** registration and approval, online/availability state, ride eligibility and driver-specific operational statistics.
+- **Pricing:** upfront and metered fares, surge, promotions, cancellation fees and ride settlement allocation.
+- **Mobility operations:** driver location indexing, proximity matching, service-area checks, route and ETA ports, and operational workflows.
+- **Runtime integration:** HTTP APIs, persistence adapters, event consumers, scheduled maintenance and observability.
+
+The repository is intended to support multiple product shapes: a standalone ride-hailing service, an embedded capability in a modular Numou deployment, or mobility workflows integrated with logistics and commerce.
+
+## Repository layout
+
+| Path | Responsibility |
+|---|---|
+| `mobility-kernel` | Mobility-specific identifiers, vehicle/geo policies and routing abstractions |
+| `mobility-pricing` | Fare and ride-pricing policies |
+| `driver/mobility-driver-*` | Driver domain, application, ports and adapters |
+| `ride/mobility-ride-*` | Ride lifecycle, application, ports and adapters |
+| `mobility-persistence` | Persistence composition for the Mobility deployment |
+| `integration/mobility-integration` | Integration adapters and event/runtime coordination |
+| `mobility-api` | Quarkus HTTP/runtime composition |
+| `docs/MOBILITY.md` | Product and technical capability description |
+| `docs/GAPS.md` | Known gaps, launch blockers and boundary audit |
+| `docs/PRODUCTION.md` | Production topology and operating guidance |
+
+The root Maven reactor is the authoritative list of modules included in the Mobility build. Do not assume every directory in the extracted source tree is part of that reactor.
+
+## Architecture boundaries
+
+- Mobility owns ride, dispatch, driver ride-eligibility, trip safety and fare policy.
+- Generic geo primitives belong to the shared Geo capability. Mobility may retain adapters and transportation-specific policies, but must not fork shared geometry algorithms.
+- Identity, tenancy, authorization, customer profiles, workforce records, documents, notifications, payment execution, accounting and general fleet management are integrations—not new Mobility-owned platform substitutes.
+- The operational ride wallet has ride-specific holds, captures, debt and settlement invariants. Do not replace it with generic payment or accounting without a contract-level compatibility review.
+- Domain and application modules stay framework- and provider-neutral. Quarkus, PostgreSQL, Kafka, map vendors and push providers belong behind runtime/adapter boundaries.
+- All tenant-scoped writes and externally retried commands must have explicit tenant and idempotency semantics.
+
+See [dependency and ownership rules](docs/DEPENDENCY-BOUNDARIES.md).
+
+## Build
+
+This repository currently inherits the Numou framework parent and consumes shared Numou artifacts at `0.1.0-SNAPSHOT`. The parent POM declares a relative path into the original Numou workspace; an independent clean checkout therefore needs the matching Numou core reactor or the corresponding artifacts installed in the local Maven repository.
+
+From a compatible Numou workspace:
+
+```bash
+mvn -B -pl :numou-mobility -am verify
+```
+
+Run the complete Mobility reactor from this repository root when all declared shared artifacts are available:
+
+```bash
+mvn -B verify
+```
+
+Do not interpret a successful unit-test subset as proof that the Quarkus/runtime layer is production verified. The outstanding framework compilation and PostgreSQL/Kafka/OIDC integration work is tracked in [GAPS.md](docs/GAPS.md).
+
+## Production readiness
+
+The current gap register identifies important work still required before a real launch, including:
+
+1. Compile and integration-test the framework/runtime layer against real Quarkus, PostgreSQL, Kafka and OIDC dependencies.
+2. Verify payment-provider sandbox flows and automate/reconcile real payouts through an approved provider.
+3. Complete driver KYC evidence and review workflows.
+4. Wire production push notifications and masked calling.
+5. Build staffed safety operations for SOS and route-deviation incidents.
+6. Load/soak/chaos test dispatch and location ingestion; introduce a shared location index when measured scale requires it.
+7. Complete multi-city tariffs/service areas, operational dashboards, SLOs, DR and security reviews.
+8. Complete rider, driver and operations clients.
+
+See [GAPS.md](docs/GAPS.md) for the detailed evidence and known limitations, and [PRODUCTION.md](docs/PRODUCTION.md) for deployment guidance.
+
+## Development principles
+
+- Prefer one cohesive PR per milestone, with focused commits inside it.
+- Preserve public APIs and persisted-data compatibility unless a migration is explicit.
+- Add domain tests for invariants, adapter contract tests for integrations, and Testcontainers tests for database/broker behavior.
+- Record exact verification commands and results; never claim a build or integration test passed unless it was run.
+- Update the gap register when a blocker is closed or a new limitation is discovered.
+
+## License
+
+The repository currently has no detected license file. Confirm the intended project license before external redistribution or accepting third-party contributions.
