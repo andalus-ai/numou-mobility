@@ -5,14 +5,25 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>tech.kayys.numou</groupId>
-        <artifactId>numou-framework</artifactId>
+        <artifactId>numou-parent</artifactId>
         <version>0.1.0-SNAPSHOT</version>
-        <relativePath>../core/framework/pom.xml</relativePath>
+        <relativePath/>
     </parent>
     <artifactId>numou-mobility</artifactId>
     <packaging>pom</packaging>
     <name>Numou Mobility Suite - Aggregator</name>
     <description>Ride-hailing: pricing, drivers, rides, dispatch, wallets and settlement.</description>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>tech.kayys.numou</groupId>
+                <artifactId>numou-bom</artifactId>
+                <version>${project.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <modules>
         <module>mobility-kernel</module>
         <module>mobility-pricing</module>
