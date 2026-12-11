@@ -50,7 +50,11 @@ The current Core build contract is `numou-parent` plus the `numou-bom`, publishe
 
 See [M1 dependency alignment audit](docs/DEPENDENCY-ALIGNMENT-M1.md) for the artifact inventory, blockers and clean-room acceptance criteria. Do not treat the commands below as evidence of a successful independent build until those criteria are met.
 
-From a compatible Numou workspace:
+The root build now uses the shared `numou-parent` and imports `numou-bom` from Core's GitHub Packages feed. Repository-local Maven settings are selected through `.mvn/maven.config`; set `GITHUB_ACTOR` and `GITHUB_TOKEN` (with package read access) in the environment before invoking Maven. The same variables must be available to CI, with `packages: read` permission. No credentials belong in source control.
+
+Geo is an independently published prerequisite. Build and publish `numou-geo-domain` from [numou-geo](https://github.com/andalus-ai/numou-geo) after its shared-parent migration is merged.
+
+From a compatible Numou workspace, with Core and Geo snapshots installed or resolvable from GitHub Packages:
 
 ```bash
 mvn -B -pl :numou-mobility -am verify
