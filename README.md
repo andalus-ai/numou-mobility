@@ -44,7 +44,11 @@ See [dependency and ownership rules](docs/DEPENDENCY-BOUNDARIES.md).
 
 ## Build
 
-This repository currently inherits the Numou framework parent and consumes shared Numou artifacts at `0.1.0-SNAPSHOT`. The parent POM declares a relative path into the original Numou workspace; an independent clean checkout therefore needs the matching Numou core reactor or the corresponding artifacts installed in the local Maven repository.
+This repository currently inherits the legacy `numou-framework` parent through a relative path into the original workspace. That path is no longer present in the current Core repository layout, so an independent clean checkout is not yet reproducible.
+
+The current Core build contract is `numou-parent` plus the `numou-bom`, published as snapshot artifacts to GitHub Packages by the Core repository. Mobility also consumes `numou-geo-domain`, whose extracted repository must be aligned with the same shared-parent contract before the full reactor can be verified independently.
+
+See [M1 dependency alignment audit](docs/DEPENDENCY-ALIGNMENT-M1.md) for the artifact inventory, blockers and clean-room acceptance criteria. Do not treat the commands below as evidence of a successful independent build until those criteria are met.
 
 From a compatible Numou workspace:
 
@@ -52,10 +56,10 @@ From a compatible Numou workspace:
 mvn -B -pl :numou-mobility -am verify
 ```
 
-Run the complete Mobility reactor from this repository root when all declared shared artifacts are available:
+Run the complete Mobility reactor from this repository root only after the shared parent, BOM and all external capability artifacts are available:
 
 ```bash
-mvn -B verify
+mvn -B -ntp verify
 ```
 
 Do not interpret a successful unit-test subset as proof that the Quarkus/runtime layer is production verified. The outstanding framework compilation and PostgreSQL/Kafka/OIDC integration work is tracked in [GAPS.md](docs/GAPS.md).
@@ -81,7 +85,7 @@ See [GAPS.md](docs/GAPS.md) for the detailed evidence and known limitations, and
 - Preserve public APIs and persisted-data compatibility unless a migration is explicit.
 - Add domain tests for invariants, adapter contract tests for integrations, and Testcontainers tests for database/broker behavior.
 - Record exact verification commands and results; never claim a build or integration test passed unless it was run.
-- Update the gap register when a blocker is closed or a new limitation is discovered.
+- Update the gap register when implementation changes production readiness.
 
 ## License
 
