@@ -32,7 +32,7 @@ public final class DriverService {
 
     public record LocationResult(LocationOutcome outcome, UUID activeRideId) { }
 
-    private record DriverState(DriverView view, long version, Driver.Status status) { }
+    private record DriverState(DriverView view, long version, Driver.Status status, boolean dispatchable) { }
 
     private final DriverRepository drivers;
     private final DriverLocationIndex index;
@@ -69,7 +69,7 @@ public final class DriverService {
 
     public Uni<DriverView> goOnline(UUID tenantId, UUID driverId) {
         return changeState(tenantId, driverId, d -> d.goOnline(clock.now()))
-                .flatMap(s -> index.setAvailable(tenantId, DriverId.of(driverId), true, s.version()).replaceWith(s.view()));
+                .flatMap(s -> index.setAvailable(tenantId, DriverId.of(driverId), s.dispatchable(), s.version()).replaceWith(s.view()));
     }
 
     public Uni<DriverView> goOffline(UUID tenantId, UUID driverId) {
@@ -89,12 +89,12 @@ public final class DriverService {
             final boolean released = d.release(rideId, clock.now());
             final long stateVersion = d.snapshot().version();
             if (!released) {
-                return Uni.createFrom().item(new DriverState(DriverView.of(d), stateVersion, d.status()));
+                return Uni.createFrom().item(new DriverState(DriverView.of(d), stateVersion, d.status(), d.isDispatchable(clock.now())));
             }
             return drivers.save(tenantId, d).flatMap(x -> events.publish(tenantId, d.pullDomainEvents()))
                     .replaceWith(new DriverState(DriverView.of(d), stateVersion, d.status()));
         }))).flatMap(s -> s.status() == Driver.Status.ONLINE
-                ? index.setAvailable(tenantId, DriverId.of(driverId), true, s.version()).replaceWith(s.view())
+                ? index.setAvailable(tenantId, DriverId.of(driverId), s.dispatchable(), s.version()).replaceWith(s.view())
                 : Uni.createFrom().item(s.view()));
     }
 
@@ -108,9 +108,9 @@ public final class DriverService {
 
     public Uni<DriverView> recordCancellation(UUID tenantId, UUID driverId) {
         return changeState(tenantId, driverId, d -> d.recordCancellation(clock.now()))
-                .flatMap(s -> s.status() == Driver.Status.ONLINE
-                        ? Uni.createFrom().item(s.view())
-                        : index.remove(tenantId, DriverId.of(driverId), s.version()).replaceWith(s.view()));
+                .flatMap(s -> s.status() == Driver.Status.OFFLINE
+                        ? index.remove(tenantId, DriverId.of(driverId), s.version()).replaceWith(s.view())
+                        : index.setAvailable(tenantId, DriverId.of(driverId), s.dispatchable(), s.version()).replaceWith(s.view()));
     }
 
     public Uni<DriverView> get(UUID tenantId, UUID driverId) {
@@ -145,7 +145,7 @@ public final class DriverService {
                         return Uni.createFrom().item(new LocationResult(LocationOutcome.SKIPPED_UNCHANGED, active));
                     }
                 }
-                final boolean available = d.status() == Driver.Status.ONLINE;
+                final boolean available = d.isDispatchable(now);
                 final long stateVersion = d.snapshot().version();
                 final boolean trackable = d.status() != Driver.Status.OFFLINE;
                 return index.upsert(tenantId, new DriverLocationIndex.Fix(id, d.vehicle().type(), at, heading, speedKmh,
