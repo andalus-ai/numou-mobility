@@ -9,7 +9,8 @@ class PgDriverLocationIndexSqlContractTest {
     @Test
     void locationUpsertReconcilesAggregateRevisionBeforeWritingCoordinates() {
         assertTrue(PgDriverLocationIndex.UPSERT.contains("WITH state AS"));
-        assertTrue(PgDriverLocationIndex.UPSERT.contains("EXCLUDED.state_version >= driver_location_state.state_version"));
+        assertTrue(PgDriverLocationIndex.UPSERT.contains("EXCLUDED.state_version > driver_location_state.state_version"));
+        assertTrue(PgDriverLocationIndex.UPSERT.contains("FOR UPDATE"));
         assertTrue(PgDriverLocationIndex.UPSERT.contains("WHERE state.trackable"));
         assertTrue(PgDriverLocationIndex.UPSERT.contains("WHERE EXCLUDED.recorded_at > driver_location.recorded_at"));
     }
