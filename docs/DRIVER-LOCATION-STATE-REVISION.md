@@ -10,7 +10,7 @@ This follow-up adds a small durable driver_location_state projection keyed by (t
 
 - Every driver lifecycle mutation passes the aggregate snapshot revision to the location index.
 - GPS fixes carry the revision and lifecycle flags observed when the application loaded the aggregate.
-- The PostgreSQL adapter reconciles state with revision-conditional updates under the row lock for that tenant and driver.
+- The PostgreSQL adapter locks the durable state row for ordering, and writes a new durable state revision only when the incoming aggregate revision is newer; ordinary same-revision GPS heartbeats do not rewrite the durable state row.
 - An older GPS fix may update coordinates only when its timestamp is newer, but it cannot roll availability or trackability back to an older aggregate revision.
 - An offline transition records a non-trackable tombstone before deleting the coordinate row. A delayed fix with an older revision cannot recreate that row.
 - An online transition, trip claim, and trip release all update the state projection with the aggregate revision. A trip claim makes the driver non-dispatchable without marking the active ride's location untrackable.
