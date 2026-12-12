@@ -32,6 +32,8 @@ public final class DriverService {
 
     public record LocationResult(LocationOutcome outcome, UUID activeRideId) { }
 
+    private record DriverState(DriverView view, long version, Driver.Status status, boolean dispatchable) { }
+
     private final DriverRepository drivers;
     private final DriverLocationIndex index;
     private final UnitOfWork uow;
@@ -66,33 +68,34 @@ public final class DriverService {
     // ---------------------------------------------------------------- availability
 
     public Uni<DriverView> goOnline(UUID tenantId, UUID driverId) {
-        return change(tenantId, driverId, d -> d.goOnline(clock.now()))
-                .flatMap(v -> index.setAvailable(tenantId, DriverId.of(driverId), true).replaceWith(v));
+        return changeState(tenantId, driverId, d -> d.goOnline(clock.now()))
+                .flatMap(s -> index.setAvailable(tenantId, DriverId.of(driverId), s.dispatchable(), s.version()).replaceWith(s.view()));
     }
 
     public Uni<DriverView> goOffline(UUID tenantId, UUID driverId) {
-        return change(tenantId, driverId, d -> d.goOffline(clock.now()))
-                .flatMap(v -> index.remove(tenantId, DriverId.of(driverId)).replaceWith(v));
+        return changeState(tenantId, driverId, d -> d.goOffline(clock.now()))
+                .flatMap(s -> index.remove(tenantId, DriverId.of(driverId), s.version()).replaceWith(s.view()));
     }
 
-    /** Reserves the driver for a ride and takes them out of the searchable pool. Throws if they are no longer available. */
+    /** Reserves the driver for a ride and takes them out of the searchable pool. */
     public Uni<DriverView> claim(UUID tenantId, UUID driverId, RideId rideId) {
-        return change(tenantId, driverId, d -> d.claim(rideId, clock.now()))
-                .flatMap(v -> index.setAvailable(tenantId, DriverId.of(driverId), false).replaceWith(v));
+        return changeState(tenantId, driverId, d -> d.claim(rideId, clock.now()))
+                .flatMap(s -> index.setAvailable(tenantId, DriverId.of(driverId), false, s.version()).replaceWith(s.view()));
     }
 
     /** Puts the driver back in the pool after a ride. Safe to call twice and for the wrong ride. */
     public Uni<DriverView> release(UUID tenantId, UUID driverId, RideId rideId) {
         return ConflictRetry.run(MAX_ATTEMPTS, () -> uow.execute(() -> load(tenantId, driverId).flatMap(d -> {
             final boolean released = d.release(rideId, clock.now());
+            final long stateVersion = d.snapshot().version();
             if (!released) {
-                return Uni.createFrom().item(DriverView.of(d));
+                return Uni.createFrom().item(new DriverState(DriverView.of(d), stateVersion, d.status(), d.isDispatchable(clock.now())));
             }
             return drivers.save(tenantId, d).flatMap(x -> events.publish(tenantId, d.pullDomainEvents()))
-                    .replaceWith(DriverView.of(d));
-        }))).flatMap(v -> "ONLINE".equals(v.status())
-                ? index.setAvailable(tenantId, DriverId.of(driverId), true).replaceWith(v)
-                : Uni.createFrom().item(v));
+                    .replaceWith(new DriverState(DriverView.of(d), stateVersion, d.status(), d.isDispatchable(clock.now())));
+        }))).flatMap(s -> s.status() == Driver.Status.ONLINE
+                ? index.setAvailable(tenantId, DriverId.of(driverId), s.dispatchable(), s.version()).replaceWith(s.view())
+                : Uni.createFrom().item(s.view()));
     }
 
     public Uni<DriverView> recordOffer(UUID tenantId, UUID driverId, boolean accepted) {
@@ -104,8 +107,10 @@ public final class DriverService {
     }
 
     public Uni<DriverView> recordCancellation(UUID tenantId, UUID driverId) {
-        return change(tenantId, driverId, d -> d.recordCancellation(clock.now()))
-                .flatMap(v -> "ONLINE".equals(v.status()) ? Uni.createFrom().item(v) : index.remove(tenantId, DriverId.of(driverId)).replaceWith(v));
+        return changeState(tenantId, driverId, d -> d.recordCancellation(clock.now()))
+                .flatMap(s -> s.status() == Driver.Status.OFFLINE
+                        ? index.remove(tenantId, DriverId.of(driverId), s.version()).replaceWith(s.view())
+                        : index.setAvailable(tenantId, DriverId.of(driverId), s.dispatchable(), s.version()).replaceWith(s.view()));
     }
 
     public Uni<DriverView> get(UUID tenantId, UUID driverId) {
@@ -122,7 +127,7 @@ public final class DriverService {
         final var id = DriverId.of(driverId);
         final var now = clock.now();
         if (recordedAt.isAfter(now.plusSeconds(30)) || recordedAt.isBefore(now.minus(Duration.ofSeconds(30)))) {
-            return Uni.createFrom().item(new LocationResult(LocationOutcome.REJECTED_STALE, null)); // device clock far off, or replayed old data
+            return Uni.createFrom().item(new LocationResult(LocationOutcome.REJECTED_STALE, null));
         }
         return load(tenantId, driverId).flatMap(d -> {
             final UUID active = d.activeRideId() == null ? null : d.activeRideId().value();
@@ -140,8 +145,11 @@ public final class DriverService {
                         return Uni.createFrom().item(new LocationResult(LocationOutcome.SKIPPED_UNCHANGED, active));
                     }
                 }
-                final boolean available = d.status() == Driver.Status.ONLINE;
-                return index.upsert(tenantId, new DriverLocationIndex.Fix(id, d.vehicle().type(), at, heading, speedKmh, recordedAt, available))
+                final boolean available = d.isDispatchable(now);
+                final long stateVersion = d.snapshot().version();
+                final boolean trackable = d.status() != Driver.Status.OFFLINE;
+                return index.upsert(tenantId, new DriverLocationIndex.Fix(id, d.vehicle().type(), at, heading, speedKmh,
+                                recordedAt, available, stateVersion, trackable))
                         .replaceWith(new LocationResult(LocationOutcome.STORED, active));
             });
         });
@@ -156,6 +164,18 @@ public final class DriverService {
                 final var raised = d.pullDomainEvents();
                 return raised.isEmpty() ? Uni.createFrom().voidItem() : events.publish(tenantId, raised);
             }).replaceWith(DriverView.of(d));
+        })));
+    }
+
+    /** Captures the exact aggregate revision used by the lifecycle mutation for the asynchronous index projection. */
+    private Uni<DriverState> changeState(UUID tenantId, UUID driverId, Consumer<Driver> action) {
+        return ConflictRetry.run(MAX_ATTEMPTS, () -> uow.execute(() -> load(tenantId, driverId).flatMap(d -> {
+            action.accept(d);
+            final long stateVersion = d.snapshot().version();
+            return drivers.save(tenantId, d).flatMap(x -> {
+                final var raised = d.pullDomainEvents();
+                return raised.isEmpty() ? Uni.createFrom().voidItem() : events.publish(tenantId, raised);
+            }).replaceWith(new DriverState(DriverView.of(d), stateVersion, d.status(), d.isDispatchable(clock.now())));
         })));
     }
 
