@@ -57,10 +57,16 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
             FROM state
             WHERE state.trackable
             ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
-                vehicle = EXCLUDED.vehicle, cell = EXCLUDED.cell, lat = EXCLUDED.lat, lng = EXCLUDED.lng,
-                heading = EXCLUDED.heading, speed_kmh = EXCLUDED.speed_kmh, recorded_at = EXCLUDED.recorded_at,
+                vehicle = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.vehicle ELSE driver_location.vehicle END,
+                cell = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.cell ELSE driver_location.cell END,
+                lat = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.lat ELSE driver_location.lat END,
+                lng = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.lng ELSE driver_location.lng END,
+                heading = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.heading ELSE driver_location.heading END,
+                speed_kmh = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.speed_kmh ELSE driver_location.speed_kmh END,
+                recorded_at = GREATEST(EXCLUDED.recorded_at, driver_location.recorded_at),
                 available = EXCLUDED.available
-            WHERE EXCLUDED.recorded_at > driver_location.recorded_at""";
+            WHERE EXCLUDED.recorded_at > driver_location.recorded_at
+               OR EXCLUDED.available IS DISTINCT FROM driver_location.available""";
 
     static final String SET_AVAILABLE = """
             WITH state AS (
