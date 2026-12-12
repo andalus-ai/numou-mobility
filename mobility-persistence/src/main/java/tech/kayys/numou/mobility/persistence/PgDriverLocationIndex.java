@@ -30,16 +30,27 @@ import java.util.stream.StreamSupport;
 public class PgDriverLocationIndex implements DriverLocationIndex {
 
     static final String UPSERT = """
-            WITH state AS (
+            WITH state_write AS (
                 INSERT INTO driver_location_state (tenant_id, driver_id, state_version, available, trackable)
                 VALUES ($1, $2, $11, $10, $12)
                 ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
-                    state_version = GREATEST(driver_location_state.state_version, EXCLUDED.state_version),
-                    available = CASE WHEN EXCLUDED.state_version >= driver_location_state.state_version
-                                     THEN EXCLUDED.available ELSE driver_location_state.available END,
-                    trackable = CASE WHEN EXCLUDED.state_version >= driver_location_state.state_version
-                                     THEN EXCLUDED.trackable ELSE driver_location_state.trackable END
+                    state_version = EXCLUDED.state_version,
+                    available = EXCLUDED.available,
+                    trackable = EXCLUDED.trackable
+                WHERE EXCLUDED.state_version > driver_location_state.state_version
                 RETURNING available, trackable
+            ),
+            locked_state AS (
+                SELECT available, trackable
+                FROM driver_location_state
+                WHERE tenant_id = $1 AND driver_id = $2
+                FOR UPDATE
+            ),
+            state AS (
+                SELECT available, trackable FROM state_write
+                UNION ALL
+                SELECT available, trackable FROM locked_state
+                WHERE NOT EXISTS (SELECT 1 FROM state_write)
             )
             INSERT INTO driver_location (tenant_id, driver_id, vehicle, cell, lat, lng, heading, speed_kmh, recorded_at, available)
             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, state.available
