@@ -197,3 +197,10 @@ The live location index is intentionally ephemeral and separate from trip-trace 
 - The index remains UNLOGGED; after a database crash it is expected to repopulate from fresh driver heartbeats. This is not durable trip evidence.
 
 **Verification status:** focused unit tests were added for telemetry validation. No Maven build, PostgreSQL migration, concurrency test or load test is claimed in this change. The race between first location insertion and concurrent driver availability transitions still requires a database-level integration test and versioned state reconciliation before launch.
+
+
+## M2 follow-up — versioned driver-location state projection
+
+The first-insert race is now addressed in code by a durable, tenant-scoped driver_location_state projection. Driver lifecycle writes and GPS fixes carry the versioned Driver aggregate revision; the PostgreSQL adapter reconciles availability and trackability by revision before writing the UNLOGGED coordinate row. Offline removal records a non-trackable revision tombstone, so an older in-flight fix cannot recreate an offline driver's location. The full contract and required race scenarios are in [DRIVER-LOCATION-STATE-REVISION.md](DRIVER-LOCATION-STATE-REVISION.md).
+
+**Verification status:** SPI and SQL-contract unit tests were added. Maven compilation, Flyway execution, and real PostgreSQL concurrency tests have not been run. The new state projection also needs to be included in driver deletion/tenant-erasure cleanup before production rollout. Do not treat this as production sign-off until the listed two-tenant PostgreSQL race tests pass.
