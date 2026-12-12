@@ -184,3 +184,16 @@ Fleet's driver aggregate is a workforce/fleet record with employment, licence, t
 3. Define a versioned Fleet-to-Mobility eligibility/reference contract and migration strategy before changing persisted Mobility driver/vehicle fields.
 4. Add contract tests for callback idempotency and vehicle eligibility transitions before enabling either integration in production.
 5. Keep these changes in one coherent milestone PR after the contract and runtime tests are ready; this document does not claim the integrations have been implemented.
+
+
+## M2 — live driver-location ingestion hardening
+
+The live location index is intentionally ephemeral and separate from trip-trace evidence. M2 hardens the hot path without moving generic geometry into Mobility:
+
+- DriverLocationIndex.Fix rejects non-finite/out-of-range heading and speed telemetry before persistence.
+- PostgreSQL upserts are timestamp-monotonic: an older or equal-time retry cannot overwrite a newer accepted fix.
+- Availability is no longer copied from a delayed GPS payload on conflict; ride/driver lifecycle transitions remain the authority for the searchable flag.
+- Nearby queries validate radius and result limits, remain tenant-scoped, and use a freshness-aware partial index.
+- The index remains UNLOGGED; after a database crash it is expected to repopulate from fresh driver heartbeats. This is not durable trip evidence.
+
+**Verification status:** focused unit tests were added for telemetry validation. No Maven build, PostgreSQL migration, concurrency test or load test is claimed in this change. The race between first location insertion and concurrent driver availability transitions still requires a database-level integration test and versioned state reconciliation before launch.
