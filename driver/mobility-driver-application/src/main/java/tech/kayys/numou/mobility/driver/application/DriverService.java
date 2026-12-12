@@ -92,7 +92,7 @@ public final class DriverService {
                 return Uni.createFrom().item(new DriverState(DriverView.of(d), stateVersion, d.status(), d.isDispatchable(clock.now())));
             }
             return drivers.save(tenantId, d).flatMap(x -> events.publish(tenantId, d.pullDomainEvents()))
-                    .replaceWith(new DriverState(DriverView.of(d), stateVersion, d.status()));
+                    .replaceWith(new DriverState(DriverView.of(d), stateVersion, d.status(), d.isDispatchable(clock.now())));
         }))).flatMap(s -> s.status() == Driver.Status.ONLINE
                 ? index.setAvailable(tenantId, DriverId.of(driverId), s.dispatchable(), s.version()).replaceWith(s.view())
                 : Uni.createFrom().item(s.view()));
@@ -175,7 +175,7 @@ public final class DriverService {
             return drivers.save(tenantId, d).flatMap(x -> {
                 final var raised = d.pullDomainEvents();
                 return raised.isEmpty() ? Uni.createFrom().voidItem() : events.publish(tenantId, raised);
-            }).replaceWith(new DriverState(DriverView.of(d), stateVersion, d.status()));
+            }).replaceWith(new DriverState(DriverView.of(d), stateVersion, d.status(), d.isDispatchable(clock.now())));
         })));
     }
 
