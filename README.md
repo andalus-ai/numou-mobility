@@ -68,6 +68,12 @@ mvn -B -ntp verify
 
 Do not interpret a successful unit-test subset as proof that the Quarkus/runtime layer is production verified. The outstanding framework compilation and PostgreSQL/Kafka/OIDC integration work is tracked in [GAPS.md](docs/GAPS.md).
 
+## CI and package publishing
+
+Pull requests and pushes to `main` run the Java 21 Maven reactor verification workflow. The workflow needs `packages: read` access to the Core Maven packages. Mobility additionally needs read access to the Geo package.
+
+The `Publish Maven packages` workflow is manually dispatchable and also runs for published GitHub Releases. It deploys the reactor to this repository's GitHub Packages Maven repository. The workflow uses the built-in `GITHUB_TOKEN`; configure package access for dependent repositories rather than committing credentials.
+
 ## Production readiness
 
 The current gap register identifies important work still required before a real launch, including:
