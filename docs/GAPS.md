@@ -196,7 +196,7 @@ The live location index is intentionally ephemeral and separate from trip-trace 
 - Nearby queries validate radius and result limits, remain tenant-scoped, and use a freshness-aware partial index.
 - The index remains UNLOGGED; after a database crash it is expected to repopulate from fresh driver heartbeats. This is not durable trip evidence.
 
-**Verification status:** focused unit tests were added for telemetry validation. No Maven build, PostgreSQL migration, concurrency test or load test is claimed in this change. The race between first location insertion and concurrent driver availability transitions still requires a database-level integration test and versioned state reconciliation before launch.
+**Verification status:** focused unit tests were added for telemetry validation. No Maven build, PostgreSQL migration, concurrency test or load test is claimed in this change. The initial M2 implementation left a first-insert race; the M2 follow-up now adds versioned state reconciliation. Database-level concurrency tests are still required before launch.
 
 
 ## M2 follow-up — versioned driver-location state projection
