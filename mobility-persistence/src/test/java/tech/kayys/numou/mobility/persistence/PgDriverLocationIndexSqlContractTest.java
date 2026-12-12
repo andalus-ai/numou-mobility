@@ -12,7 +12,8 @@ class PgDriverLocationIndexSqlContractTest {
         assertTrue(PgDriverLocationIndex.UPSERT.contains("EXCLUDED.state_version > driver_location_state.state_version"));
         assertTrue(PgDriverLocationIndex.UPSERT.contains("FOR UPDATE"));
         assertTrue(PgDriverLocationIndex.UPSERT.contains("WHERE state.trackable"));
-        assertTrue(PgDriverLocationIndex.UPSERT.contains("WHERE EXCLUDED.recorded_at > driver_location.recorded_at"));
+        assertTrue(PgDriverLocationIndex.UPSERT.contains("recorded_at = GREATEST(EXCLUDED.recorded_at, driver_location.recorded_at)"));
+        assertTrue(PgDriverLocationIndex.UPSERT.contains("OR EXCLUDED.available IS DISTINCT FROM driver_location.available"));
     }
 
     @Test
