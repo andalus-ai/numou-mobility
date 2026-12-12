@@ -12,20 +12,22 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Where drivers are, right now. Deliberately not an aggregate: positions change every few seconds, are worthless
- * minutes later, and must never go through the transactional outbox. The aggregate remains the source of truth for whether
- * a driver may take a ride; the index only narrows "who is nearby" cheaply.
+ * Ephemeral live driver positions. The driver aggregate remains authoritative for eligibility; this index is only a
+ * dispatch lookup projection. Lifecycle writes carry the aggregate revision so delayed GPS work cannot restore old state.
  *
- * <p>Implementations: in-memory (tests/dev), Postgres UNLOGGED table (default production), Redis GEO (at larger scale).
+ * <p>Implementations: in-memory (tests/dev), PostgreSQL (default production), Redis GEO (at larger scale).
  */
 public interface DriverLocationIndex {
 
-    /**
-     * A validated live GPS sample. Heading is normalized to [0, 360); speed is bounded to reject corrupt telemetry before
-     * it reaches a spatial index. Timestamp ordering is enforced atomically by persistent adapters as well as by ingestion.
-     */
+    /** A validated live GPS sample and the driver-state revision observed when it was captured. */
     record Fix(DriverId driverId, VehicleType vehicle, LatLng at, double headingDegrees, double speedKmh,
-               Instant recordedAt, boolean available) {
+               Instant recordedAt, boolean available, long stateVersion, boolean trackable) {
+        /** Source-compatible constructor for adapters that do not yet use versioned projection state. */
+        public Fix(DriverId driverId, VehicleType vehicle, LatLng at, double headingDegrees, double speedKmh,
+                   Instant recordedAt, boolean available) {
+            this(driverId, vehicle, at, headingDegrees, speedKmh, recordedAt, available, 0L, true);
+        }
+
         public Fix {
             Objects.requireNonNull(driverId, "driverId");
             Objects.requireNonNull(vehicle, "vehicle");
@@ -36,6 +38,12 @@ public interface DriverLocationIndex {
             }
             if (!Double.isFinite(speedKmh) || speedKmh < 0.0 || speedKmh > 250.0) {
                 throw new IllegalArgumentException("speedKmh must be finite and in [0, 250]");
+            }
+            if (stateVersion < 0L) {
+                throw new IllegalArgumentException("stateVersion must be non-negative");
+            }
+            if (available && !trackable) {
+                throw new IllegalArgumentException("an available driver location must be trackable");
             }
         }
     }
@@ -51,10 +59,20 @@ public interface DriverLocationIndex {
 
     Uni<Void> upsert(UUID tenantId, Fix fix);
 
-    /** Flips the availability flag without moving the driver (going offline / on trip / back online). */
+    /** Legacy lifecycle operation. New application code should pass the aggregate revision overload. */
     Uni<Void> setAvailable(UUID tenantId, DriverId driverId, boolean available);
 
+    /** Version-aware lifecycle projection update. */
+    default Uni<Void> setAvailable(UUID tenantId, DriverId driverId, boolean available, long stateVersion) {
+        return setAvailable(tenantId, driverId, available);
+    }
+
     Uni<Void> remove(UUID tenantId, DriverId driverId);
+
+    /** Version-aware removal; a newer online transition must not be removed by a delayed offline command. */
+    default Uni<Void> remove(UUID tenantId, DriverId driverId, long stateVersion) {
+        return remove(tenantId, driverId);
+    }
 
     Uni<Optional<Fix>> last(UUID tenantId, DriverId driverId);
 

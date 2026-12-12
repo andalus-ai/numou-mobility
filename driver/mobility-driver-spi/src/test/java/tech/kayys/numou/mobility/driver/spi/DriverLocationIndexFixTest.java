@@ -22,6 +22,24 @@ class DriverLocationIndexFixTest {
     }
 
     @Test
+    void acceptsVersionedTrackableAndNonTrackableFixes() {
+        assertDoesNotThrow(() -> new DriverLocationIndex.Fix(DriverId.of(UUID.randomUUID()), VehicleType.BIKE,
+                new LatLng(-6.2, 106.8), 90.0, 20.0, Instant.EPOCH, true, 4L, true));
+        assertDoesNotThrow(() -> new DriverLocationIndex.Fix(DriverId.of(UUID.randomUUID()), VehicleType.BIKE,
+                new LatLng(-6.2, 106.8), 90.0, 20.0, Instant.EPOCH, false, 5L, false));
+    }
+
+    @Test
+    void rejectsInvalidStateRevisionAndAvailabilityCombination() {
+        assertThrows(IllegalArgumentException.class, () -> new DriverLocationIndex.Fix(
+                DriverId.of(UUID.randomUUID()), VehicleType.BIKE, new LatLng(-6.2, 106.8),
+                90.0, 10.0, Instant.EPOCH, true, -1L, true));
+        assertThrows(IllegalArgumentException.class, () -> new DriverLocationIndex.Fix(
+                DriverId.of(UUID.randomUUID()), VehicleType.BIKE, new LatLng(-6.2, 106.8),
+                90.0, 10.0, Instant.EPOCH, true, 2L, false));
+    }
+
+    @Test
     void rejectsInvalidHeading() {
         assertThrows(IllegalArgumentException.class, () -> new DriverLocationIndex.Fix(
                 DriverId.of(UUID.randomUUID()), VehicleType.BIKE, new LatLng(-6.2, 106.8),
