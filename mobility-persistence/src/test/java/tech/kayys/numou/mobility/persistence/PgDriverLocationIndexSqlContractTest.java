@@ -12,10 +12,6 @@ class PgDriverLocationIndexSqlContractTest {
         assertTrue(PgDriverLocationIndex.LOCK_STATE.contains("FOR UPDATE"));
         assertTrue(PgDriverLocationIndex.UPSERT_LOCATION.contains("recorded_at = GREATEST(EXCLUDED.recorded_at, driver_location.recorded_at)"));
         assertTrue(PgDriverLocationIndex.UPSERT_LOCATION.contains("OR EXCLUDED.available IS DISTINCT FROM driver_location.available"));
-        assertTrue(PgDriverLocationIndex.UPSERT_STATE.contains("EXCLUDED.state_version > driver_location_state.state_version"));
-        assertTrue(PgDriverLocationIndex.LOCK_STATE.contains("FOR UPDATE"));
-        assertTrue(PgDriverLocationIndex.UPSERT_LOCATION.contains("recorded_at = GREATEST(EXCLUDED.recorded_at, driver_location.recorded_at)"));
-        assertTrue(PgDriverLocationIndex.UPSERT_LOCATION.contains("OR EXCLUDED.available IS DISTINCT FROM driver_location.available"));
     }
 
     @Test
