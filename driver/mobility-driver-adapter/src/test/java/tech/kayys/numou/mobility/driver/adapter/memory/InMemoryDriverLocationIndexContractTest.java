@@ -87,6 +87,55 @@ class InMemoryDriverLocationIndexContractTest {
                 .isEmpty();
     }
 
+
+    @Test
+    void delayedGpsCannotResurrectAnOfflineDriverAndPermanentPurgeRemovesTheTombstone() {
+        var id = DriverId.of("00000000-0000-0000-0000-000000000041");
+        var delayed = new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0005, 0.0),
+                0.0, 0.0, NOW, true, 10L, true);
+
+        index.remove(TENANT_A, id, 11L).await().indefinitely();
+        index.upsert(TENANT_A, delayed).await().indefinitely();
+        assertThat(index.last(TENANT_A, id).await().indefinitely()).isEmpty();
+
+        index.purge(TENANT_A, id).await().indefinitely();
+        index.upsert(TENANT_A, delayed).await().indefinitely();
+        assertThat(index.last(TENANT_A, id).await().indefinitely()).contains(delayed);
+    }
+
+    @Test
+    void delayedGpsCannotRestoreAvailabilityAfterAClaimRevision() {
+        var id = DriverId.of("00000000-0000-0000-0000-000000000042");
+        var initial = new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0005, 0.0),
+                0.0, 0.0, NOW, true, 20L, true);
+        index.upsert(TENANT_A, initial).await().indefinitely();
+
+        index.setAvailable(TENANT_A, id, false, 21L).await().indefinitely();
+        index.upsert(TENANT_A, new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0008, 0.0),
+                0.0, 0.0, NOW.plusSeconds(5), true, 20L, true)).await().indefinitely();
+
+        assertThat(index.last(TENANT_A, id).await().indefinitely()).get()
+                .extracting(DriverLocationIndex.Fix::available).isEqualTo(false);
+        assertThat(index.nearby(TENANT_A, CENTER, 500.0, VehicleType.CAR, NOW, 10).await().indefinitely()).isEmpty();
+    }
+
+    @Test
+    void staleGpsDoesNotMoveCoordinatesBackwardsButCanRefreshCurrentAvailability() {
+        var id = DriverId.of("00000000-0000-0000-0000-000000000043");
+        var newest = new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0010, 0.0),
+                0.0, 0.0, NOW.plusSeconds(20), true, 30L, true);
+        index.upsert(TENANT_A, newest).await().indefinitely();
+        index.setAvailable(TENANT_A, id, false, 31L).await().indefinitely();
+        index.upsert(TENANT_A, new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0005, 0.0),
+                0.0, 0.0, NOW.plusSeconds(10), true, 30L, true)).await().indefinitely();
+
+        assertThat(index.last(TENANT_A, id).await().indefinitely()).get().satisfies(last -> {
+            assertThat(last.at()).isEqualTo(newest.at());
+            assertThat(last.recordedAt()).isEqualTo(newest.recordedAt());
+            assertThat(last.available()).isFalse();
+        });
+    }
+
     private static DriverLocationIndex.Fix fix(
             String id, double latitude, double longitude, VehicleType vehicle, boolean available, Instant recordedAt) {
         return new DriverLocationIndex.Fix(
