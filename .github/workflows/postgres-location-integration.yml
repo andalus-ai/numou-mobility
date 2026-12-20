@@ -27,7 +27,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: postgres-location-\${{ github.workflow }}-\${{ github.ref }}
+  group: postgres-location-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -54,8 +54,8 @@ jobs:
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_SSLMODE: disable
-      GITHUB_ACTOR: \${{ github.actor }}
-      GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
