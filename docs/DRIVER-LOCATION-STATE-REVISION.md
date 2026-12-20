@@ -22,7 +22,7 @@ The state projection is durable while the coordinate table remains UNLOGGED. Aft
 
 ## Compatibility
 
-DriverLocationIndex retains the original methods and constructors for source compatibility. New lifecycle paths use the revision-aware overloads. Any additional adapter (including Redis) must implement the same monotonic revision contract rather than relying on the compatibility defaults.
+DriverLocationIndex retains the original methods and constructors for source compatibility. New lifecycle paths use the revision-aware overloads. The in-memory and PostgreSQL adapters now implement the same revision behavior. `purge` is a separate permanent-erasure operation and is not interchangeable with offline `remove`. Any additional adapter (including Redis) must implement the same monotonic revision contract rather than relying on the compatibility defaults.
 
 ## Verification
 
