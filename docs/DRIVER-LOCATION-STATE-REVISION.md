@@ -31,10 +31,7 @@ The opt-in PostgreSQL suite now exercises the production adapter against a real 
 Run it from the repository root against a dedicated database (never production):
 
 ```bash
-DB_HOST=localhost DB_PORT=5432 DB_NAME=numou_test DB_USER=numou DB_PASSWORD=numou \\
-  mvn -B -ntp -pl mobility-api -am -Ppg-integration \\
-  -Dtest=DriverLocationPostgresIntegrationTest \\
-  -Dsurefire.failIfNoSpecifiedTests=false verify
+DB_HOST=localhost DB_PORT=5432 DB_NAME=numou_test DB_USER=numou DB_PASSWORD=numou mvn -B -ntp -pl mobility-api -am -Ppg-integration -Dtest=DriverLocationPostgresIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false verify
 ```
 
 The dedicated GitHub Actions workflow provisions PostgreSQL 16 and creates a non-superuser, NOBYPASSRLS application role so RLS tests are meaningful. The workflow result—not source inspection—is the evidence gate.
