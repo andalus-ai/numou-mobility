@@ -29,33 +29,22 @@ import java.util.stream.StreamSupport;
 @ApplicationScoped
 public class PgDriverLocationIndex implements DriverLocationIndex {
 
-    static final String UPSERT = """
-            WITH state_write AS (
-                INSERT INTO driver_location_state (tenant_id, driver_id, state_version, available, trackable)
-                VALUES ($1, $2, $11, $10, $12)
-                ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
-                    state_version = EXCLUDED.state_version,
-                    available = EXCLUDED.available,
-                    trackable = EXCLUDED.trackable
-                WHERE EXCLUDED.state_version > driver_location_state.state_version
-                RETURNING available, trackable
-            ),
-            locked_state AS (
-                SELECT available, trackable
-                FROM driver_location_state
-                WHERE tenant_id = $1 AND driver_id = $2
-                FOR UPDATE
-            ),
-            state AS (
-                SELECT available, trackable FROM state_write
-                UNION ALL
-                SELECT available, trackable FROM locked_state
-                WHERE NOT EXISTS (SELECT 1 FROM state_write)
-            )
+    static final String UPSERT_STATE = """
+            INSERT INTO driver_location_state (tenant_id, driver_id, state_version, available, trackable)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
+                state_version = EXCLUDED.state_version,
+                available = EXCLUDED.available,
+                trackable = EXCLUDED.trackable
+            WHERE EXCLUDED.state_version > driver_location_state.state_version""";
+    static final String LOCK_STATE = """
+            SELECT available, trackable
+            FROM driver_location_state
+            WHERE tenant_id = $1 AND driver_id = $2
+            FOR UPDATE""";
+    static final String UPSERT_LOCATION = """
             INSERT INTO driver_location (tenant_id, driver_id, vehicle, cell, lat, lng, heading, speed_kmh, recorded_at, available)
-            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, state.available
-            FROM state
-            WHERE state.trackable
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
                 vehicle = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.vehicle ELSE driver_location.vehicle END,
                 cell = CASE WHEN EXCLUDED.recorded_at > driver_location.recorded_at THEN EXCLUDED.cell ELSE driver_location.cell END,
@@ -74,9 +63,9 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
                 VALUES ($1, $2, $4, $3, TRUE)
                 ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
                     state_version = GREATEST(driver_location_state.state_version, EXCLUDED.state_version),
-                    available = CASE WHEN EXCLUDED.state_version >= driver_location_state.state_version
+                    available = CASE WHEN EXCLUDED.state_version > driver_location_state.state_version
                                      THEN EXCLUDED.available ELSE driver_location_state.available END,
-                    trackable = CASE WHEN EXCLUDED.state_version >= driver_location_state.state_version
+                    trackable = CASE WHEN EXCLUDED.state_version > driver_location_state.state_version
                                      THEN TRUE ELSE driver_location_state.trackable END
                 RETURNING available, trackable
             )
@@ -91,9 +80,9 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
                 VALUES ($1, $2, $3, FALSE, FALSE)
                 ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
                     state_version = GREATEST(driver_location_state.state_version, EXCLUDED.state_version),
-                    available = CASE WHEN EXCLUDED.state_version >= driver_location_state.state_version
+                    available = CASE WHEN EXCLUDED.state_version > driver_location_state.state_version
                                      THEN FALSE ELSE driver_location_state.available END,
-                    trackable = CASE WHEN EXCLUDED.state_version >= driver_location_state.state_version
+                    trackable = CASE WHEN EXCLUDED.state_version > driver_location_state.state_version
                                      THEN FALSE ELSE driver_location_state.trackable END
                 RETURNING trackable
             )
@@ -101,10 +90,28 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
             USING state
             WHERE location.tenant_id = $1 AND location.driver_id = $2 AND NOT state.trackable""";
 
-    static final String LEGACY_SET_AVAILABLE =
-            "UPDATE driver_location SET available = $3 WHERE tenant_id = $1 AND driver_id = $2";
+    static final String LEGACY_SET_AVAILABLE = """
+            WITH state AS (
+                INSERT INTO driver_location_state (tenant_id, driver_id, state_version, available, trackable)
+                VALUES ($1, $2, 0, $3, TRUE)
+                ON CONFLICT (tenant_id, driver_id) DO UPDATE
+                    SET available = EXCLUDED.available
+                RETURNING available, trackable
+            )
+            UPDATE driver_location AS location
+            SET available = state.available
+            FROM state
+            WHERE location.tenant_id = $1 AND location.driver_id = $2 AND state.trackable""";
     static final String LEGACY_REMOVE =
             "DELETE FROM driver_location WHERE tenant_id = $1 AND driver_id = $2";
+    static final String PURGE = """
+            WITH removed_location AS (
+                DELETE FROM driver_location WHERE tenant_id = $1 AND driver_id = $2 RETURNING 1
+            ),
+            removed_state AS (
+                DELETE FROM driver_location_state WHERE tenant_id = $1 AND driver_id = $2 RETURNING 1
+            )
+            SELECT 1""";
     static final String LAST = """
             SELECT location.driver_id, location.vehicle, location.lat, location.lng, location.heading, location.speed_kmh,
                    location.recorded_at, state.available, state.state_version
@@ -128,14 +135,24 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
     public Uni<Void> upsert(UUID tenantId, Fix f) {
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(f, "fix");
-        return PgTenantPool.run(pool, tenantId, c -> c.preparedQuery(UPSERT).execute(Tuple.tuple()
-                .addUUID(tenantId).addUUID(f.driverId().value()).addString(f.vehicle().name()).addString(GeoCell.of(f.at()).key())
-                .addDouble(f.at().lat()).addDouble(f.at().lng()).addFloat((float) f.headingDegrees()).addFloat((float) f.speedKmh())
-                .addOffsetDateTime(utc(f.recordedAt())).addBoolean(f.available()).addLong(f.stateVersion()).addBoolean(f.trackable())))
-                .replaceWithVoid();
+        return PgTenantPool.run(pool, tenantId, c -> {
+            Tuple stateRevision = Tuple.of(tenantId, f.driverId().value(), f.stateVersion(), f.available(), f.trackable());
+            return c.preparedQuery(UPSERT_STATE).execute(stateRevision)
+                    .flatMap(ignored -> c.preparedQuery(LOCK_STATE).execute(Tuple.of(tenantId, f.driverId().value())))
+                    .flatMap(rows -> {
+                        Row state = rows.iterator().next();
+                        if (!state.getBoolean("trackable")) return Uni.createFrom().voidItem();
+                        return c.preparedQuery(UPSERT_LOCATION).execute(Tuple.tuple()
+                                .addUUID(tenantId).addUUID(f.driverId().value()).addString(f.vehicle().name())
+                                .addString(GeoCell.of(f.at()).key()).addDouble(f.at().lat()).addDouble(f.at().lng())
+                                .addFloat((float) f.headingDegrees()).addFloat((float) f.speedKmh())
+                                .addOffsetDateTime(utc(f.recordedAt())).addBoolean(state.getBoolean("available")))
+                                .replaceWithVoid();
+                    });
+        });
     }
 
-    /** Legacy update retained for adapters/callers not yet passing aggregate revisions. */
+    /** Compatibility update. New application code must use the revision-aware overload. */
     @Override
     public Uni<Void> setAvailable(UUID tenantId, DriverId id, boolean available) {
         Objects.requireNonNull(tenantId, "tenantId");
@@ -169,6 +186,15 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
         if (stateVersion < 0L) throw new IllegalArgumentException("stateVersion must be non-negative");
         return PgTenantPool.run(pool, tenantId, c -> c.preparedQuery(REMOVE)
                 .execute(Tuple.of(tenantId, id.value(), stateVersion))).replaceWithVoid();
+    }
+
+    /** Permanently deletes the live fix and revision tombstone for an authorized data-erasure request. */
+    @Override
+    public Uni<Void> purge(UUID tenantId, DriverId id) {
+        Objects.requireNonNull(tenantId, "tenantId");
+        Objects.requireNonNull(id, "driverId");
+        return PgTenantPool.run(pool, tenantId, c -> c.preparedQuery(PURGE)
+                .execute(Tuple.of(tenantId, id.value()))).replaceWithVoid();
     }
 
     @Override

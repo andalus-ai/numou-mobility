@@ -59,7 +59,8 @@ public interface DriverLocationIndex {
 
     Uni<Void> upsert(UUID tenantId, Fix fix);
 
-    /** Legacy lifecycle operation. New application code should pass the aggregate revision overload. */
+    /** Compatibility-only operation without revision ordering. Prefer the revision-aware overload. */
+    @Deprecated(forRemoval = false)
     Uni<Void> setAvailable(UUID tenantId, DriverId driverId, boolean available);
 
     /** Version-aware lifecycle projection update. */
@@ -67,12 +68,20 @@ public interface DriverLocationIndex {
         return setAvailable(tenantId, driverId, available);
     }
 
+    /** Compatibility-only coordinate removal without a durable revision tombstone. Prefer the revision-aware overload. */
+    @Deprecated(forRemoval = false)
     Uni<Void> remove(UUID tenantId, DriverId driverId);
 
     /** Version-aware removal; a newer online transition must not be removed by a delayed offline command. */
     default Uni<Void> remove(UUID tenantId, DriverId driverId, long stateVersion) {
         return remove(tenantId, driverId);
     }
+
+    /**
+     * Permanently erases both the coordinate row and durable lifecycle tombstone.
+     * Use only for an authorized driver/tenant data-erasure operation, never for ordinary offline transitions.
+     */
+    Uni<Void> purge(UUID tenantId, DriverId driverId);
 
     Uni<Optional<Fix>> last(UUID tenantId, DriverId driverId);
 

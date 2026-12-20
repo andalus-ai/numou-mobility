@@ -18,20 +18,22 @@ This follow-up adds a small durable driver_location_state projection keyed by (t
 
 ## Recovery and retention
 
-The state projection is durable while the coordinate table remains UNLOGGED. After a database restart, coordinates are expected to repopulate from fresh heartbeats; the durable revision prevents an old in-flight request from resurrecting an obsolete availability state. Driver deletion/tenant erasure must remove both the location and its state row; wire that into the existing driver erasure lifecycle before production rollout.
+The state projection is durable while the coordinate table remains UNLOGGED. After a database restart, coordinates are expected to repopulate from fresh heartbeats; the durable revision prevents an old in-flight request from resurrecting an obsolete availability state. Permanent data erasure must remove both the location and its state row. The index now exposes an explicit tenant-scoped `purge` operation for that purpose; ordinary offline transitions must continue to use versioned `remove` so their tombstones remain. The repository does not yet have a Driver aggregate deletion/data-subject workflow, so the future erasure orchestrator must revoke the driver's ability to submit new fixes, drain or invalidate in-flight location commands, and only then call `purge`. Until that orchestration exists, `purge` is a projection cleanup primitive—not a complete driver data-subject workflow.
 
 ## Compatibility
 
-DriverLocationIndex retains the original methods and constructors for source compatibility. New lifecycle paths use the revision-aware overloads. Any additional adapter (including Redis) must implement the same monotonic revision contract rather than relying on the compatibility defaults.
+DriverLocationIndex retains the original methods and constructors for source compatibility. New lifecycle paths use the revision-aware overloads. The in-memory and PostgreSQL adapters now implement the same revision behavior. `purge` is a separate permanent-erasure operation and is not interchangeable with offline `remove`. Any additional adapter (including Redis) must implement the same monotonic revision contract rather than relying on the compatibility defaults.
 
-## Verification still required
+## Verification
 
-The source and SQL contract tests are not a substitute for PostgreSQL concurrency tests. Before production sign-off, run the migration against the supported PostgreSQL version and test both orderings with concurrent transactions:
+The opt-in PostgreSQL suite now exercises the production adapter against a real PostgreSQL database. It covers the first-insert/offline race, a delayed GPS fix racing with a ride claim, a stale offline removal racing with a newer online revision, stale coordinate timestamps, tenant RLS on both projection tables, and permanent projection purge.
 
-1. An old GPS upsert races with goOffline; after both commit, the location row must be absent and the durable state must be non-trackable.
-2. An old GPS upsert races with claim; after both commit, the row may remain for active-trip tracking but must not be dispatchable.
-3. An old remove races with a newer goOnline; the newer location/state must survive.
-4. Two fixes with reversed timestamps and state revisions must preserve the newest coordinate timestamp and newest lifecycle revision independently.
-5. Repeat every case across two tenants and assert no cross-tenant reads or writes.
+Run it from the repository root against a dedicated database (never production):
 
-No Maven build, PostgreSQL migration run, concurrency test or load test is claimed by this change.
+```bash
+DB_HOST=localhost DB_PORT=5432 DB_NAME=numou_test DB_USER=numou DB_PASSWORD=numou mvn -B -ntp -pl mobility-api -am -Ppg-integration -Dtest=DriverLocationPostgresIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false verify
+```
+
+The PostgreSQL job in the existing Maven CI workflow provisions PostgreSQL 16 and creates a non-superuser, NOBYPASSRLS application role so RLS tests are meaningful. The workflow result—not source inspection—is the evidence gate.
+
+The concurrency cases run both operations in parallel and assert the committed final state. Before production sign-off, also run the suite repeatedly under realistic connection-pool contention and verify the full reactor. Load/soak testing remains separate.
