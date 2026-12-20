@@ -127,6 +127,9 @@ class DriverLocationPostgresIntegrationTest {
         asserter.assertThat(() -> visibleLocationCount(null), count -> assertEquals(0L, count));
         asserter.assertThat(() -> visibleLocationCount(tenantA), count -> assertEquals(1L, count));
         asserter.assertThat(() -> visibleLocationCount(tenantB), count -> assertEquals(1L, count));
+        asserter.assertThat(() -> visibleStateCount(null), count -> assertEquals(0L, count));
+        asserter.assertThat(() -> visibleStateCount(tenantA), count -> assertEquals(1L, count));
+        asserter.assertThat(() -> visibleStateCount(tenantB), count -> assertEquals(1L, count));
         asserter.execute(() -> index.remove(tenantA, fixA.driverId()));
         asserter.execute(() -> index.remove(tenantB, fixB.driverId()));
     }
@@ -244,6 +247,35 @@ class DriverLocationPostgresIntegrationTest {
             long stateVersion, boolean trackable) {
         return new DriverLocationIndex.Fix(DriverId.of(id), VehicleType.CAR, new LatLng(latitude, longitude),
                 0.0, 0.0, recordedAt, available, stateVersion, trackable);
+    }
+
+
+    @Test
+    @RunOnVertxContext
+    void permanentPurgeRemovesCoordinatesAndDurableStateForErasure(UniAsserter asserter) {
+        UUID tenant = UUID.randomUUID();
+        UUID driver = UUID.randomUUID();
+        var fix = versionedFix(driver, 0.0005, 0.0, true, NOW, 50L, true);
+
+        asserter.execute(() -> index.upsert(tenant, fix));
+        asserter.assertThat(() -> visibleStateCount(tenant), count -> assertEquals(1L, count));
+        asserter.execute(() -> index.purge(tenant, fix.driverId()));
+        asserter.assertThat(() -> index.last(tenant, fix.driverId()), last -> assertTrue(last.isEmpty()));
+        asserter.assertThat(() -> visibleStateCount(tenant), count -> assertEquals(0L, count));
+        asserter.assertThat(() -> visibleLocationCount(tenant), count -> assertEquals(0L, count));
+    }
+
+    private Uni<Long> visibleStateCount(UUID tenantId) {
+        return pool.withTransaction(connection -> {
+            Uni<Void> setTenant = tenantId == null
+                    ? Uni.createFrom().voidItem()
+                    : connection.preparedQuery("SELECT set_config('app.tenant_id', $1, true)")
+                            .execute(Tuple.of(tenantId.toString()))
+                            .replaceWithVoid();
+            return setTenant
+                    .flatMap(ignored -> connection.query("SELECT count(*) AS total FROM driver_location_state").execute())
+                    .map(rows -> rows.iterator().next().getLong("total"));
+        });
     }
 
     private Uni<Long> visibleLocationCount(UUID tenantId) {
