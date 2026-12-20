@@ -34,6 +34,6 @@ Run it from the repository root against a dedicated database (never production):
 DB_HOST=localhost DB_PORT=5432 DB_NAME=numou_test DB_USER=numou DB_PASSWORD=numou mvn -B -ntp -pl mobility-api -am -Ppg-integration -Dtest=DriverLocationPostgresIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false verify
 ```
 
-The dedicated GitHub Actions workflow provisions PostgreSQL 16 and creates a non-superuser, NOBYPASSRLS application role so RLS tests are meaningful. The workflow result—not source inspection—is the evidence gate.
+The PostgreSQL job in the existing Maven CI workflow provisions PostgreSQL 16 and creates a non-superuser, NOBYPASSRLS application role so RLS tests are meaningful. The workflow result—not source inspection—is the evidence gate.
 
 The concurrency cases run both operations in parallel and assert the committed final state. Before production sign-off, also run the suite repeatedly under realistic connection-pool contention and verify the full reactor. Load/soak testing remains separate.
