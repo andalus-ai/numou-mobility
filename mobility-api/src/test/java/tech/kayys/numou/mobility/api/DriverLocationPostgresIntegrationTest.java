@@ -131,6 +131,121 @@ class DriverLocationPostgresIntegrationTest {
         asserter.execute(() -> index.remove(tenantB, fixB.driverId()));
     }
 
+
+    @Test
+    @RunOnVertxContext
+    void staleGpsCannotResurrectOfflineDriverDuringFirstInsertRace(UniAsserter asserter) {
+        UUID tenant = UUID.randomUUID();
+        List<UUID> drivers = java.util.stream.IntStream.range(0, 20).mapToObj(i -> UUID.randomUUID()).toList();
+        drivers.forEach(driver -> {
+            var fix = versionedFix(driver, 0.0005, 0.0, true, NOW, 10L, true);
+            asserter.execute(() -> concurrently(index.upsert(tenant, fix),
+                    index.remove(tenant, fix.driverId(), 11L)));
+            asserter.assertThat(() -> index.last(tenant, fix.driverId()), last -> assertTrue(last.isEmpty()));
+            asserter.assertThat(() -> state(tenant, fix.driverId()), state -> {
+                assertEquals(11L, state.version());
+                assertFalse(state.available());
+                assertFalse(state.trackable());
+            });
+        });
+    }
+
+    @Test
+    @RunOnVertxContext
+    void staleGpsCannotRestoreDispatchAvailabilityAfterConcurrentRideClaim(UniAsserter asserter) {
+        UUID tenant = UUID.randomUUID();
+        UUID driver = UUID.randomUUID();
+        var initial = versionedFix(driver, 0.0005, 0.0, true, NOW, 20L, true);
+        var delayed = versionedFix(driver, 0.0008, 0.0, true, NOW.plusSeconds(5), 20L, true);
+
+        asserter.execute(() -> index.upsert(tenant, initial));
+        asserter.execute(() -> concurrently(index.upsert(tenant, delayed),
+                index.setAvailable(tenant, initial.driverId(), false, 21L)));
+        asserter.assertThat(() -> index.last(tenant, initial.driverId()), last -> {
+            assertTrue(last.isPresent());
+            assertFalse(last.get().available());
+        });
+        asserter.assertThat(() -> index.nearby(tenant, CENTER, 500.0, VehicleType.CAR, NOW, 10),
+                results -> assertTrue(results.isEmpty()));
+        asserter.assertThat(() -> state(tenant, initial.driverId()), state -> {
+            assertEquals(21L, state.version());
+            assertFalse(state.available());
+            assertTrue(state.trackable());
+        });
+    }
+
+    @Test
+    @RunOnVertxContext
+    void delayedOfflineRemovalCannotRollBackNewerOnlineRevision(UniAsserter asserter) {
+        UUID tenant = UUID.randomUUID();
+        UUID driver = UUID.randomUUID();
+        var initial = versionedFix(driver, 0.0005, 0.0, true, NOW, 30L, true);
+
+        asserter.execute(() -> index.upsert(tenant, initial));
+        asserter.execute(() -> concurrently(index.remove(tenant, initial.driverId(), 31L),
+                index.setAvailable(tenant, initial.driverId(), true, 32L)));
+        asserter.assertThat(() -> state(tenant, initial.driverId()), state -> {
+            assertEquals(32L, state.version());
+            assertTrue(state.available());
+            assertTrue(state.trackable());
+        });
+        // If the offline transaction won first, a fresh heartbeat is what recreates the ephemeral coordinate row.
+        var heartbeat = versionedFix(driver, 0.0006, 0.0, true, NOW.plusSeconds(10), 32L, true);
+        asserter.execute(() -> index.upsert(tenant, heartbeat));
+        asserter.assertThat(() -> index.last(tenant, heartbeat.driverId()), last -> {
+            assertTrue(last.isPresent());
+            assertTrue(last.get().available());
+            assertEquals(heartbeat.at(), last.get().at());
+        });
+    }
+
+    @Test
+    @RunOnVertxContext
+    void staleGpsCanReconcileAvailabilityButCannotMoveCoordinatesBackwards(UniAsserter asserter) {
+        UUID tenant = UUID.randomUUID();
+        UUID driver = UUID.randomUUID();
+        var newest = versionedFix(driver, 0.0010, 0.0, true, NOW.plusSeconds(20), 40L, true);
+        var delayed = versionedFix(driver, 0.0005, 0.0, true, NOW.plusSeconds(10), 40L, true);
+
+        asserter.execute(() -> index.upsert(tenant, newest));
+        asserter.execute(() -> concurrently(index.upsert(tenant, delayed),
+                index.setAvailable(tenant, newest.driverId(), false, 41L)));
+        asserter.assertThat(() -> index.last(tenant, newest.driverId()), last -> {
+            assertTrue(last.isPresent());
+            assertEquals(newest.at(), last.get().at());
+            assertEquals(newest.recordedAt(), last.get().recordedAt());
+            assertFalse(last.get().available());
+        });
+    }
+
+    private Uni<Void> concurrently(Uni<?> first, Uni<?> second) {
+        return Uni.combine().all().unis(first, second).discardItems();
+    }
+
+    private Uni<State> state(UUID tenantId, DriverId driverId) {
+        return pool.withTransaction(connection -> connection
+                .preparedQuery("SELECT set_config('app.tenant_id', $1, true)")
+                .execute(Tuple.of(tenantId.toString()))
+                .flatMap(ignored -> connection.preparedQuery("""
+                        SELECT state_version, available, trackable
+                        FROM driver_location_state
+                        WHERE tenant_id = $1 AND driver_id = $2
+                        """).execute(Tuple.of(tenantId, driverId.value())))
+                .map(rows -> {
+                    var row = rows.iterator().next();
+                    return new State(row.getLong("state_version"), row.getBoolean("available"), row.getBoolean("trackable"));
+                }));
+    }
+
+    private record State(long version, boolean available, boolean trackable) { }
+
+    private static DriverLocationIndex.Fix versionedFix(
+            UUID id, double latitude, double longitude, boolean available, Instant recordedAt,
+            long stateVersion, boolean trackable) {
+        return new DriverLocationIndex.Fix(DriverId.of(id), VehicleType.CAR, new LatLng(latitude, longitude),
+                0.0, 0.0, recordedAt, available, stateVersion, trackable);
+    }
+
     private Uni<Long> visibleLocationCount(UUID tenantId) {
         return pool.withTransaction(connection -> {
             Uni<Void> setTenant = tenantId == null
