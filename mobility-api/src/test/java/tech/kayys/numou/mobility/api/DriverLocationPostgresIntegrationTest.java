@@ -222,7 +222,7 @@ class DriverLocationPostgresIntegrationTest {
     }
 
     private Uni<Void> concurrently(Uni<?> first, Uni<?> second) {
-        return Uni.combine().all().unis(first, second).discardItems();
+        return Uni.combine().all().unis(first, second).asTuple().replaceWithVoid();
     }
 
     private Uni<State> state(UUID tenantId, DriverId driverId) {
