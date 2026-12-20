@@ -74,6 +74,12 @@ public interface DriverLocationIndex {
         return remove(tenantId, driverId);
     }
 
+    /**
+     * Permanently erases both the coordinate row and durable lifecycle tombstone.
+     * Use only for an authorized driver/tenant data-erasure operation, never for ordinary offline transitions.
+     */
+    Uni<Void> purge(UUID tenantId, DriverId driverId);
+
     Uni<Optional<Fix>> last(UUID tenantId, DriverId driverId);
 
     /** Available drivers of the vehicle class within the radius whose fix is newer than {@code freshSince}, nearest first. */
