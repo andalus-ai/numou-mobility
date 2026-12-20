@@ -101,10 +101,28 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
             USING state
             WHERE location.tenant_id = $1 AND location.driver_id = $2 AND NOT state.trackable""";
 
-    static final String LEGACY_SET_AVAILABLE =
-            "UPDATE driver_location SET available = $3 WHERE tenant_id = $1 AND driver_id = $2";
+    static final String LEGACY_SET_AVAILABLE = """
+            WITH state AS (
+                INSERT INTO driver_location_state (tenant_id, driver_id, state_version, available, trackable)
+                VALUES ($1, $2, 0, $3, TRUE)
+                ON CONFLICT (tenant_id, driver_id) DO UPDATE
+                    SET available = EXCLUDED.available
+                RETURNING available, trackable
+            )
+            UPDATE driver_location AS location
+            SET available = state.available
+            FROM state
+            WHERE location.tenant_id = $1 AND location.driver_id = $2 AND state.trackable""";
     static final String LEGACY_REMOVE =
             "DELETE FROM driver_location WHERE tenant_id = $1 AND driver_id = $2";
+    static final String PURGE = """
+            WITH removed_location AS (
+                DELETE FROM driver_location WHERE tenant_id = $1 AND driver_id = $2 RETURNING 1
+            ),
+            removed_state AS (
+                DELETE FROM driver_location_state WHERE tenant_id = $1 AND driver_id = $2 RETURNING 1
+            )
+            SELECT 1""";
     static final String LAST = """
             SELECT location.driver_id, location.vehicle, location.lat, location.lng, location.heading, location.speed_kmh,
                    location.recorded_at, state.available, state.state_version
@@ -135,7 +153,7 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
                 .replaceWithVoid();
     }
 
-    /** Legacy update retained for adapters/callers not yet passing aggregate revisions. */
+    /** Compatibility update. New application code must use the revision-aware overload. */
     @Override
     public Uni<Void> setAvailable(UUID tenantId, DriverId id, boolean available) {
         Objects.requireNonNull(tenantId, "tenantId");
@@ -169,6 +187,15 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
         if (stateVersion < 0L) throw new IllegalArgumentException("stateVersion must be non-negative");
         return PgTenantPool.run(pool, tenantId, c -> c.preparedQuery(REMOVE)
                 .execute(Tuple.of(tenantId, id.value(), stateVersion))).replaceWithVoid();
+    }
+
+    /** Permanently deletes the live fix and revision tombstone for an authorized data-erasure request. */
+    @Override
+    public Uni<Void> purge(UUID tenantId, DriverId id) {
+        Objects.requireNonNull(tenantId, "tenantId");
+        Objects.requireNonNull(id, "driverId");
+        return PgTenantPool.run(pool, tenantId, c -> c.preparedQuery(PURGE)
+                .execute(Tuple.of(tenantId, id.value()))).replaceWithVoid();
     }
 
     @Override
