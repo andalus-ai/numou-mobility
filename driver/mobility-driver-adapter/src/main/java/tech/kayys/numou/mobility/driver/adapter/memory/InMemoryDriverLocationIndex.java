@@ -40,7 +40,10 @@ public class InMemoryDriverLocationIndex implements DriverLocationIndex {
                 state = new State(fix.stateVersion(), fix.available(), fix.trackable());
                 states.put(key, state);
             }
-            if (!state.trackable()) return null;
+            if (!state.trackable()) {
+                removeFix(key);
+                return null;
+            }
 
             final Fix old = fixes.get(key);
             final boolean newerCoordinates = old == null || fix.recordedAt().isAfter(old.recordedAt());
@@ -102,7 +105,7 @@ public class InMemoryDriverLocationIndex implements DriverLocationIndex {
         return Uni.createFrom().item(() -> {
             final var key = new Key(tenantId, driverId);
             final State current = states.get(key);
-            if (current == null || stateVersion >= current.version()) {
+            if (current == null || stateVersion > current.version()) {
                 states.put(key, new State(stateVersion, false, false));
                 removeFix(key);
             }
