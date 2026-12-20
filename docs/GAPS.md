@@ -204,3 +204,10 @@ The live location index is intentionally ephemeral and separate from trip-trace 
 The first-insert race is now addressed in code by a durable, tenant-scoped driver_location_state projection. Driver lifecycle writes and GPS fixes carry the versioned Driver aggregate revision; the PostgreSQL adapter reconciles availability and trackability by revision before writing the UNLOGGED coordinate row. Offline removal records a non-trackable revision tombstone, so an older in-flight fix cannot recreate an offline driver's location. The full contract and required race scenarios are in [DRIVER-LOCATION-STATE-REVISION.md](DRIVER-LOCATION-STATE-REVISION.md).
 
 **Verification status:** SPI and SQL-contract unit tests were added. Maven compilation, Flyway execution, and real PostgreSQL concurrency tests have not been run. The new state projection also needs to be included in driver deletion/tenant-erasure cleanup before production rollout. Do not treat this as production sign-off until the listed two-tenant PostgreSQL race tests pass.
+
+
+## M2 follow-up — PostgreSQL driver-location race verification
+
+The versioned location-state projection now has opt-in PostgreSQL integration coverage for concurrent first GPS insert vs offline transition, delayed GPS vs ride claim, stale offline removal vs newer online revision, stale coordinate timestamps, RLS on both location/state tables, and permanent location-projection purge. A dedicated PostgreSQL 16 GitHub Actions workflow runs the suite with a non-superuser `NOBYPASSRLS` application role. The in-memory adapter now follows the same revision/timestamp contract.
+
+**Not yet verified:** the workflow has been added but its first run has not yet completed; no Maven or PostgreSQL result is claimed here. The explicit `DriverLocationIndex.purge` operation removes both projection rows, but Mobility does not yet expose a Driver aggregate deletion/data-subject workflow. The future driver-erasure orchestrator must revoke further GPS submissions and call `purge`; ordinary offline transitions must retain their tombstones. Load/soak testing remains outstanding.
