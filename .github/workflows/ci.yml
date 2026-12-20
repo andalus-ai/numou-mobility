@@ -60,8 +60,8 @@ jobs:
       DB_USER: numou
       DB_PASSWORD: numou
       DB_SSLMODE: disable
-      GITHUB_ACTOR: \${{ github.actor }}
-      GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -78,8 +78,8 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \\
-            -c "CREATE ROLE numou LOGIN PASSWORD 'numou' NOSUPERUSER NOBYPASSRLS" \\
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE numou LOGIN PASSWORD 'numou' NOSUPERUSER NOBYPASSRLS" \
             -c "ALTER DATABASE numou_test OWNER TO numou"
       - name: Verify PostgreSQL location concurrency contract
         run: >-
