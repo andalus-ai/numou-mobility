@@ -136,6 +136,23 @@ class InMemoryDriverLocationIndexContractTest {
         });
     }
 
+
+    @Test
+    void delayedOfflineRemovalCannotRollBackANewerOnlineRevision() {
+        var id = DriverId.of("00000000-0000-0000-0000-000000000044");
+        var initial = new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0005, 0.0),
+                0.0, 0.0, NOW, true, 30L, true);
+        index.upsert(TENANT_A, initial).await().indefinitely();
+
+        index.setAvailable(TENANT_A, id, true, 32L).await().indefinitely();
+        index.remove(TENANT_A, id, 31L).await().indefinitely();
+
+        assertThat(index.last(TENANT_A, id).await().indefinitely()).get()
+                .extracting(DriverLocationIndex.Fix::available).isEqualTo(true);
+        assertThat(index.nearby(TENANT_A, CENTER, 500.0, VehicleType.CAR, NOW, 10).await().indefinitely())
+                .hasSize(1);
+    }
+
     private static DriverLocationIndex.Fix fix(
             String id, double latitude, double longitude, VehicleType vehicle, boolean available, Instant recordedAt) {
         return new DriverLocationIndex.Fix(
