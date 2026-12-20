@@ -51,8 +51,8 @@ jobs:
       DB_HOST: localhost
       DB_PORT: 5432
       DB_NAME: numou_test
-      DB_USER: postgres
-      DB_PASSWORD: postgres
+      DB_USER: numou
+      DB_PASSWORD: numou
       DB_SSLMODE: disable
       GITHUB_ACTOR: ${{ github.actor }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,6 +68,13 @@ jobs:
           server-id: github
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
+      - name: Create non-bypass application database role
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE numou LOGIN PASSWORD 'numou' NOSUPERUSER NOBYPASSRLS" \
+            -c "ALTER DATABASE numou_test OWNER TO numou"
       - name: Verify PostgreSQL location concurrency contract
         run: >-
           mvn -B -ntp -Dstyle.color=never
