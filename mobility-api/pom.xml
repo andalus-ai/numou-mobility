@@ -13,7 +13,7 @@
     <name>Mobility - API (Quarkus service)</name>
     <description>Rider, driver, wallet and ops REST API, sweeper, event consumer and composition for the ride-hailing service.</description>
     <properties>
-        <!-- Real PostgreSQL wallet integration tests are opt-in; they require a migrated test database. -->
+        <!-- Real PostgreSQL integration tests are opt-in; they require a dedicated migrated test database. -->
         <pg.integration.excludes>**/*PostgresIntegrationTest.java</pg.integration.excludes>
     </properties>
 
