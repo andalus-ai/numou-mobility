@@ -89,18 +89,21 @@ class InMemoryDriverLocationIndexContractTest {
 
 
     @Test
-    void delayedGpsCannotResurrectAnOfflineDriverAndPermanentPurgeRemovesTheTombstone() {
+    void delayedGpsCannotResurrectAnOfflineDriverAndPermanentPurgeIsTenantScoped() {
         var id = DriverId.of("00000000-0000-0000-0000-000000000041");
         var delayed = new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0005, 0.0),
                 0.0, 0.0, NOW, true, 10L, true);
+        var otherTenantFix = new DriverLocationIndex.Fix(id, VehicleType.CAR, new LatLng(0.0006, 0.0),
+                0.0, 0.0, NOW, true, 10L, true);
 
+        index.upsert(TENANT_B, otherTenantFix).await().indefinitely();
         index.remove(TENANT_A, id, 11L).await().indefinitely();
         index.upsert(TENANT_A, delayed).await().indefinitely();
         assertThat(index.last(TENANT_A, id).await().indefinitely()).isEmpty();
 
         index.purge(TENANT_A, id).await().indefinitely();
-        index.upsert(TENANT_A, delayed).await().indefinitely();
-        assertThat(index.last(TENANT_A, id).await().indefinitely()).contains(delayed);
+        assertThat(index.last(TENANT_A, id).await().indefinitely()).isEmpty();
+        assertThat(index.last(TENANT_B, id).await().indefinitely()).contains(otherTenantFix);
     }
 
     @Test
