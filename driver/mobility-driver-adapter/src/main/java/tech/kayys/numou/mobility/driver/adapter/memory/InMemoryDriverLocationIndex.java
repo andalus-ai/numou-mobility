@@ -78,7 +78,7 @@ public class InMemoryDriverLocationIndex implements DriverLocationIndex {
         return Uni.createFrom().item(() -> {
             final var key = new Key(tenantId, driverId);
             final State current = states.get(key);
-            if (current == null || stateVersion >= current.version()) {
+            if (current == null || stateVersion > current.version()) {
                 final State next = new State(stateVersion, available, true);
                 states.put(key, next);
                 updateFixAvailability(key, next);
