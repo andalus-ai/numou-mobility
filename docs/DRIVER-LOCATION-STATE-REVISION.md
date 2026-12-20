@@ -18,7 +18,7 @@ This follow-up adds a small durable driver_location_state projection keyed by (t
 
 ## Recovery and retention
 
-The state projection is durable while the coordinate table remains UNLOGGED. After a database restart, coordinates are expected to repopulate from fresh heartbeats; the durable revision prevents an old in-flight request from resurrecting an obsolete availability state. Permanent data erasure must remove both the location and its state row. The index now exposes an explicit tenant-scoped `purge` operation for that purpose; ordinary offline transitions must continue to use versioned `remove` so their tombstones remain. The repository does not yet have a Driver aggregate deletion/data-subject workflow, so the future erasure orchestrator must call `purge` after revoking the driver's ability to submit new fixes.
+The state projection is durable while the coordinate table remains UNLOGGED. After a database restart, coordinates are expected to repopulate from fresh heartbeats; the durable revision prevents an old in-flight request from resurrecting an obsolete availability state. Permanent data erasure must remove both the location and its state row. The index now exposes an explicit tenant-scoped `purge` operation for that purpose; ordinary offline transitions must continue to use versioned `remove` so their tombstones remain. The repository does not yet have a Driver aggregate deletion/data-subject workflow, so the future erasure orchestrator must revoke the driver's ability to submit new fixes, drain or invalidate in-flight location commands, and only then call `purge`. Until that orchestration exists, `purge` is a projection cleanup primitive—not a complete driver data-subject workflow.
 
 ## Compatibility
 
