@@ -31,7 +31,7 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
 
     static final String UPSERT_STATE = """
             INSERT INTO driver_location_state (tenant_id, driver_id, state_version, available, trackable)
-            VALUES ($1, $2, $11, $10, $12)
+            VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT (tenant_id, driver_id) DO UPDATE SET
                 state_version = EXCLUDED.state_version,
                 available = EXCLUDED.available,
@@ -136,10 +136,7 @@ public class PgDriverLocationIndex implements DriverLocationIndex {
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(f, "fix");
         return PgTenantPool.run(pool, tenantId, c -> {
-            Tuple stateRevision = Tuple.tuple()
-                    .addUUID(tenantId).addUUID(f.driverId().value()).addString(f.vehicle().name()).addString(GeoCell.of(f.at()).key())
-                    .addDouble(f.at().lat()).addDouble(f.at().lng()).addFloat((float) f.headingDegrees()).addFloat((float) f.speedKmh())
-                    .addOffsetDateTime(utc(f.recordedAt())).addBoolean(f.available()).addLong(f.stateVersion()).addBoolean(f.trackable());
+            Tuple stateRevision = Tuple.of(tenantId, f.driverId().value(), f.stateVersion(), f.available(), f.trackable());
             return c.preparedQuery(UPSERT_STATE).execute(stateRevision)
                     .flatMap(ignored -> c.preparedQuery(LOCK_STATE).execute(Tuple.of(tenantId, f.driverId().value())))
                     .flatMap(rows -> {
