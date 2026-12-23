@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          server-id: github
+          server-id: numou-github-packages
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
       - name: Verify Maven reactor
@@ -71,7 +71,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          server-id: github
+          server-id: numou-github-packages
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
       - name: Create non-bypass application database role
